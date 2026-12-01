@@ -9,12 +9,13 @@ import { useLanguage } from './LanguageContext';
 interface SoundPickerProps {
   isOpen: boolean;
   selected: TimerSoundId;
+  volume: number;
   onSelect: (sound: TimerSoundId) => void;
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 }
 
-export default function SoundPicker({ isOpen, selected, onSelect, onClose, returnFocusRef }: SoundPickerProps) {
+export default function SoundPicker({ isOpen, selected, volume, onSelect, onClose, returnFocusRef }: SoundPickerProps) {
   const { t } = useLanguage();
   const [preview, setPreview] = useState<TimerSoundId | null>(null);
   const stopRef = useRef<(() => void) | undefined>(undefined);
@@ -51,7 +52,7 @@ export default function SoundPicker({ isOpen, selected, onSelect, onClose, retur
       return;
     }
     setPreview(id);
-    stopRef.current = previewTimerSound(id, () => setPreview(null));
+    stopRef.current = previewTimerSound(id, volume, () => setPreview(null));
   };
 
   return (

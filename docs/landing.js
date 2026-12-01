@@ -22,10 +22,12 @@ const translations = {
   "Чайный ритуал": "Tea ritual",
   "Без суеты и спешки": "Calm and unhurried",
   "Экран Tea Timer 1.3.2": "Tea Timer 1.3.2",
-  "Версия 1.3.2 для Android.": "Version 1.3.2 for Android.",
+  "Версия 1.3.3 для Android.": "Version 1.3.3 for Android.",
   "Экраны Tea Timer 1.3.2 в тёмном режиме.": "Tea Timer 1.3.2 in dark mode.",
-  "Три цветовые темы для каждого режима — чайный лист, янтарь и слива.": "Choose tea leaf, amber, or plum in either mode.",
-  "Шаг 5 или 10 секунд. При прокрутке через ноль меняется и минута.": "Choose 5- or 10-second steps. Scrolling past zero adjusts the minutes.",
+  "Чайный лист, янтарь, слива и светло-серая палитра. Случайный цвет меняет палитру при открытии приложения.":
+    "Choose tea leaf, amber, plum, or light gray. Random color picks a different palette when you open the app.",
+  "Барабаны плавно следуют за пальцем. Шаг секунд — 5 или 10.":
+    "The wheels follow your swipe smoothly. Choose a 5- or 10-second step.",
   "Приложение проверит и загрузит обновление. Установку можно подтвердить в Android.":
     "The app checks for and downloads updates. Confirm installation in Android.",
   "Заваривание и остывание": "Brewing and cooling",
@@ -36,17 +38,17 @@ const translations = {
     "A minimalist tool designed around one goal: preserving the feeling of the moment while the tea reveals its flavor.",
   "01 / Ритм": "01 / Rhythm",
   "От первого мгновения до последней капли.": "From the first moment to the last drop.",
-  "После заваривания цифры меняют цвет и плавно мерцают, показывая время остывания. Для каждого события можно выбрать звук или отключить его. Сигнал остывания настраивается на 1–5 минут.":
-    "After brewing, the digits change color and pulse gently as they show cooling time. Pick a sound or mute either event. Set the cooling alert for 1–5 minutes.",
+  "После заваривания начинается отсчёт остывания. Для каждого события можно выбрать «Длинную чашу», «Короткий гонг» или «Без звука». Сигнал остывания настраивается на 1–5 минут.":
+    "After brewing, the timer tracks cooling. Choose Long Bowl, Short Gong, or No sound for each event. Set the cooling alert for 1–5 minutes.",
   "Заваривание": "Brewing",
   "Старт": "Start",
   "Готово: 00:00": "Ready: 00:00",
   "Остывание": "Cooling",
   "После нуля": "After zero",
   "02 / Проливы": "02 / Infusions",
-  "Ничего не теряется.": "Nothing gets lost.",
-  "Счётчик проливов сохраняется между запусками. После двухчасового перерыва при остановленном таймере Tea Timer предложит продолжить чаепитие или начать новое.":
-    "The infusion counter is saved between launches. After a two-hour break, Tea Timer offers to continue or start a new session if the timer is stopped.",
+  "Счётчик под рукой.": "Keep track of your infusions.",
+  "Число проливов видно на главном экране, а поправить его можно в настройках. Через час бездействия таймер и счётчик сбрасываются автоматически.":
+    "See the infusion count on the main screen and adjust it in Settings. The timer and count reset after an hour of inactivity.",
   "03 / Настроение": "03 / Mood",
   "Мудрость в паузах.": "Wisdom in the pauses.",
   "315 чайных высказываний, которые помогают на мгновение остановиться.":
@@ -68,8 +70,8 @@ const translations = {
   "Чайные мысли для небольшого перерыва.": "Tea thoughts for a short break.",
   "04 / Ваш выбор": "04 / Your choice",
   "Только необходимое.": "Only what you need.",
-  "Прослушайте чаши и гонги и выберите сигнал отдельно для заваривания и остывания.":
-    "Preview the bowls and gongs, then choose a sound independently for brewing and cooling.",
+  "Прослушайте оба сигнала и настройте общую громкость от 1 до 5. На Android она связана с системной громкостью уведомлений.":
+    "Preview both sounds and set the volume from 1 to 5. On Android, it follows the system notification volume.",
   "Понравилось? Попробуйте таймер в своём ритме.":
     "Like what you see? Try the timer at your own pace.",
   "Всё нужное.": "Everything you need.",
@@ -103,7 +105,7 @@ const translations = {
   "Tea Timer, независимый проект": "Tea Timer, an independent project",
   "Открытый исходный код, MIT": "Open source, MIT",
   "Все релизы": "All releases",
-  "Угостить чаем": "Buy me tea",
+  "Угостить чаем (Tribute)": "Buy me tea (Tribute)",
 };
 
 const attributeTranslations = {
@@ -135,7 +137,7 @@ const pageMetadata = {
       "Чайный таймер для Android и браузера с отдельными звуками заваривания и остывания, фоновыми уведомлениями и сохранением чаепития.",
     ogTitle: "Tea Timer: искусство не спешить",
     ogDescription:
-      "Выбирайте звуки заваривания и остывания, считайте проливы и продолжайте сохранённое чаепитие в Tea Timer.",
+      "Выбирайте звуки заваривания и остывания, настраивайте громкость и считайте проливы в Tea Timer.",
   },
   en: {
     title: "Tea Timer: the art of taking your time",
@@ -143,7 +145,7 @@ const pageMetadata = {
       "A tea timer for Android and the web with independent brewing and cooling sounds, background notifications, and saved tea sessions.",
     ogTitle: "Tea Timer: the art of taking your time",
     ogDescription:
-      "Choose brewing and cooling sounds, track infusions, and continue saved tea sessions with Tea Timer.",
+      "Choose brewing and cooling sounds, set the volume, and track infusions with Tea Timer.",
   },
 };
 

@@ -11,7 +11,7 @@ import TeaTimer from './TeaTimer';
 const play = vi.fn<() => Promise<void>>();
 const pause = vi.fn();
 const audio = vi.fn(function (url: string) {
-  return { url, play: () => play(), pause: () => pause(url), onended: null as (() => void) | null };
+  return { url, volume: 1, play: () => play(), pause: () => pause(url), onended: null as (() => void) | null };
 });
 
 beforeEach(() => {
@@ -43,28 +43,27 @@ const picker = () => within(screen.getByRole('dialog', { name: 'Select sound' })
 it('selects sounds independently and restores both choices on reload', () => {
   const view = renderSettings();
   fireEvent.click(button('Open settings'));
-  fireEvent.click(button('Brewing complete Short Bowl'));
-  expect(picker().getByRole('button', { name: 'Short Bowl' }).getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(picker().getByRole('button', { name: 'No sound' }));
-  fireEvent.click(button('Cooling complete Short Bowl'));
-  fireEvent.click(picker().getByRole('button', { name: 'Long Gong' }));
-  expect(readWebTeaSession()?.sounds).toEqual({ brewing: 'silent', cooling: 'gong_soft' });
+  fireEvent.click(button('Brewing complete Short Gong'));
+  expect(picker().getByRole('button', { name: 'Short Gong' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(picker().getByRole('button', { name: 'Long Bowl' }));
+  expect(readWebTeaSession()?.sounds).toEqual({ brewing: 'singing_bowl', cooling: 'gong_clear' });
 
   view.unmount();
   renderSettings();
   fireEvent.click(button('Open settings'));
-  expect(button('Brewing complete No sound')).toBeTruthy();
-  fireEvent.click(button('Cooling complete Long Gong'));
-  expect(picker().getByRole('button', { name: 'Long Gong' }).getAttribute('aria-pressed')).toBe('true');
+  expect(button('Brewing complete Long Bowl')).toBeTruthy();
+  fireEvent.click(button('Cooling complete Short Gong'));
+  expect(picker().getByRole('button', { name: 'Short Gong' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(picker().getByRole('button', { name: 'No sound' }));
-  expect(readWebTeaSession()?.sounds).toEqual({ brewing: 'silent', cooling: 'silent' });
+  expect(button('Cooling complete No sound')).toBeTruthy();
+  expect(readWebTeaSession()?.sounds).toEqual({ brewing: 'singing_bowl', cooling: 'silent' });
 });
 
 it('previews each sound and stops the previous recording on switch and close', () => {
   renderSettings();
   fireEvent.click(button('Open settings'));
-  fireEvent.click(button('Brewing complete Short Bowl'));
-  const labels = ['Short Bowl', 'Low Bowl', 'Short Gong', 'Long Gong'];
+  fireEvent.click(button('Brewing complete Short Gong'));
+  const labels = ['Long Bowl', 'Short Gong'];
   expect(picker().getAllByRole('listitem').map((row) => row.querySelector('button[aria-pressed]')?.textContent?.replace('✓', '')))
     .toEqual(['No sound', ...labels]);
   expect(picker().queryByRole('button', { name: 'Preview: No sound' })).toBeNull();
@@ -79,13 +78,37 @@ it('previews each sound and stops the previous recording on switch and close', (
   expect(readWebTeaSession()).toBeNull();
 });
 
-it('falls back to the original recording if a preview cannot play', async () => {
+it('falls back to the short gong if the long bowl preview cannot play', async () => {
   play.mockRejectedValueOnce(new Error('media unavailable'));
   renderSettings();
   fireEvent.click(button('Open settings'));
-  fireEvent.click(button('Brewing complete Short Bowl'));
-  await act(async () => { fireEvent.click(button('Preview: Short Gong')); });
-  expect(audio.mock.calls.flat()).toEqual([getTimerSound('gong_clear').url, getTimerSound('default').url]);
+  fireEvent.click(button('Brewing complete Short Gong'));
+  await act(async () => { fireEvent.click(button('Preview: Long Bowl')); });
+  expect(audio.mock.calls.flat()).toEqual([getTimerSound('singing_bowl').url, getTimerSound('gong_clear').url]);
+});
+
+it('persists alert volume and applies it to the preview and both timer signals', () => {
+  const view = renderSettings();
+  fireEvent.click(button('Open settings'));
+  const level = () => within(screen.getByRole('group', { name: 'Alert volume' })).getByRole('status');
+  expect(level().textContent).toBe('5');
+  expect(button('Increase alert volume')).toHaveProperty('disabled', true);
+  fireEvent.click(button('Decrease alert volume'));
+  fireEvent.click(button('Decrease alert volume'));
+  expect(readWebTeaSession()?.soundVolume).toBe(3);
+  fireEvent.click(button('Brewing complete Short Gong'));
+  fireEvent.click(button('Preview: Short Gong'));
+  expect(audio.mock.results[0].value).toHaveProperty('volume', 0.6);
+  view.unmount();
+
+  renderSettings();
+  fireEvent.click(button('Open settings'));
+  expect(level().textContent).toBe('3');
+  fireEvent.click(button('Close settings'));
+  fireEvent.click(button('Start'));
+  act(() => { vi.advanceTimersByTime(10_000); });
+  act(() => { vi.advanceTimersByTime(180_000); });
+  expect(audio.mock.results.map(({ value }) => value?.volume)).toEqual([0.6, 0.6, 0.6]);
 });
 
 const soundCases = (['visible', 'hidden'] as const).flatMap((visibility) => TIMER_SOUNDS.flatMap((brewing) =>
@@ -112,24 +135,24 @@ it('gives the timer priority over both a running preview and a new preview reque
   renderSettings();
   fireEvent.click(button('Start'));
   fireEvent.click(button('Open settings'));
-  fireEvent.click(button('Cooling complete Short Bowl'));
-  fireEvent.click(button('Preview: Low Bowl'));
+  fireEvent.click(button('Cooling complete Short Gong'));
+  fireEvent.click(button('Preview: Long Bowl'));
 
   act(() => { vi.advanceTimersByTime(10_000); });
   expect(pause.mock.calls.flat()).toEqual([getTimerSound('singing_bowl').url]);
-  expect(audio.mock.calls.flat()).toEqual([getTimerSound('singing_bowl').url, getTimerSound('default').url]);
-  fireEvent.click(button('Preview: Long Gong'));
+  expect(audio.mock.calls.flat()).toEqual([getTimerSound('singing_bowl').url, getTimerSound('gong_clear').url]);
+  fireEvent.click(button('Preview: Long Bowl'));
   expect(audio).toHaveBeenCalledTimes(2);
 
   act(() => { audio.mock.results[1].value.onended(); });
-  fireEvent.click(button('Preview: Long Gong'));
-  expect(audio).toHaveBeenLastCalledWith(getTimerSound('gong_soft').url);
+  fireEvent.click(button('Preview: Long Bowl'));
+  expect(audio).toHaveBeenLastCalledWith(getTimerSound('singing_bowl').url);
 });
 
 it('plays at the cooling deadline between display ticks and ignores subsequent completion callbacks', () => {
   const endAt = Date.now() - 60_000 + 375;
   writeWebTeaSession({ ...emptyTeaSession(), sessionId: 'session', pourCount: 1,
-    sounds: { brewing: 'default', cooling: 'gong_clear' },
+    sounds: { brewing: 'singing_bowl', cooling: 'gong_clear' },
     timer: { id: 'brew', phase: 'cooling', startedAt: endAt - 10_000, endAt, duration: 10,
       coolingDurationMs: 60_000, coolingAlertEnabled: true, coolingAlertHandled: false } });
   vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));

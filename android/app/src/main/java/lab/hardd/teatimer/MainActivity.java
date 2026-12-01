@@ -1,6 +1,7 @@
 package lab.hardd.teatimer;
 
 import com.getcapacitor.BridgeActivity;
+import android.media.AudioManager;
 import android.os.Bundle;
 
 public class MainActivity extends BridgeActivity {
@@ -11,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TeaUpdateInstaller.class);
         registerPlugin(TeaSessionStorage.class);
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_NOTIFICATION);
     }
 
     @Override

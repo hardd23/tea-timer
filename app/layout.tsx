@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { APP_VERSION } from './app-info';
+import { applyColorTheme, updateThemeColor } from './lib/color-theme';
 
 const description = 'A tea brewing and cooling timer with customizable sounds and saved tea sessions.';
 
@@ -36,16 +37,9 @@ const themeScript = `
     } catch {}
 
     document.documentElement.dataset.theme = theme;
-    try {
-      const colorTheme = window.localStorage.getItem('tea-timer-color-theme');
-      document.documentElement.dataset.colorTheme = colorTheme === 'amber' || colorTheme === 'plum' ? colorTheme : 'leaf';
-    } catch {
-      document.documentElement.dataset.colorTheme = 'leaf';
-    }
+    (${applyColorTheme.toString()})();
     document.documentElement.style.colorScheme = theme;
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#111211' : '#f4f1e8');
+    (${updateThemeColor.toString()})();
   })();
 `;
 

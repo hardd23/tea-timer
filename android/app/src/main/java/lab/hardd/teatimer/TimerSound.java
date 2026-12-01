@@ -8,10 +8,10 @@ import java.io.IOException;
 
 enum TimerSound {
     SILENT("silent", 0, R.string.tea_timer_sound_silent),
-    DEFAULT("default", R.raw.notification, R.string.tea_timer_sound_default),
     GONG_CLEAR("gong_clear", R.raw.gong_clear, R.string.tea_timer_sound_gong_clear),
-    GONG_SOFT("gong_soft", R.raw.gong_soft, R.string.tea_timer_sound_gong_soft),
     SINGING_BOWL("singing_bowl", R.raw.singing_bowl, R.string.tea_timer_sound_singing_bowl);
+
+    static final TimerSound DEFAULT = GONG_CLEAR;
 
     final String id;
     final int audio;
@@ -40,7 +40,7 @@ enum TimerSound {
     }
 
     String channelId() {
-        return this == DEFAULT ? "tea-timer-alerts" : "tea-timer-alerts-" + id;
+        return "tea-timer-alerts-" + id;
     }
 
     Uri uri(Context context) {

@@ -27,6 +27,7 @@ public class TeaTimerAlerts extends BroadcastReceiver {
     private static final int NOTIFICATION_ID = 6101;
     private static final int LEGACY_COOLING_NOTIFICATION_ID = 6102;
     private static final long MINUTE = 60_000L;
+    private static final long SESSION_TIMEOUT_MS = 60 * MINUTE;
     private static boolean activityActive;
 
     private static final class Alert {
@@ -145,6 +146,7 @@ public class TeaTimerAlerts extends BroadcastReceiver {
         JSONObject oldTimer = previous.optJSONObject("timer");
         JSONObject newTimer = current.optJSONObject("timer");
         boolean sessionReset = !previous.isNull("sessionId") && current.isNull("sessionId");
+        if (sessionReset) TeaTimerAudio.stop();
         if (sessionReset || (oldTimer != null && (newTimer == null
             || !oldTimer.optString("id").equals(newTimer.optString("id"))))) clearNotification(context);
         reconcile(context, previous, current, sessionReset);
@@ -216,6 +218,11 @@ public class TeaTimerAlerts extends BroadcastReceiver {
         JSONObject saved = snapshot(preferences(context).getString(SNAPSHOT, null));
         Alert current = alert(saved, phase);
         long now = System.currentTimeMillis();
+        JSONObject timer = saved.optJSONObject("timer");
+        long latestKnownActivity = Math.max(saved.optLong("lastPourCompletedAt", -1),
+            timer == null ? -1 : timer.optLong("startedAt", -1));
+        long lastActivity = saved.optLong("lastActivityAt", latestKnownActivity);
+        if (lastActivity >= 0 && lastActivity <= now - SESSION_TIMEOUT_MS) return false;
         if (current == null || !current.timerId.equals(timerId) || now < current.at
             || (scheduledAt != -1 && scheduledAt != current.at) || delivered(context, current)) return false;
         Alert cooling = alert(saved, COOLING);
@@ -267,8 +274,7 @@ public class TeaTimerAlerts extends BroadcastReceiver {
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private static void createChannel(Context context, NotificationManager manager, TimerSound sound) {
         Context localized = localizedContext(context);
-        String title = localized.getString(R.string.tea_timer_alerts);
-        if (sound != TimerSound.DEFAULT) title = localized.getString(R.string.tea_timer_sound_channel, localized.getString(sound.label));
+        String title = localized.getString(R.string.tea_timer_sound_channel, localized.getString(sound.label));
         NotificationChannel channel = new NotificationChannel(sound.channelId(), title, NotificationManager.IMPORTANCE_HIGH);
         channel.setSound(sound.uri(context), TeaTimerAudio.attributes());
         manager.createNotificationChannel(channel);

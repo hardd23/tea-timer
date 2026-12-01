@@ -15,7 +15,8 @@ import {
 } from '../lib/app-update';
 import AppDialog from './AppDialog';
 import SoundPicker from './SoundPicker';
-import { getTimerSound, type TimerSounds } from '../lib/timer-sounds';
+import { readDeviceAlertVolume, writeDeviceAlertVolume, type DeviceAlertVolume } from '../lib/tea-session';
+import { DEFAULT_SOUND_VOLUME, getTimerSound, type TimerSounds } from '../lib/timer-sounds';
 import { useLanguage } from './LanguageContext';
 import { useTeaSession } from './TeaSessionContext';
 import { useColorTheme, useTheme } from './ThemeToggle';
@@ -27,12 +28,20 @@ const subscribeToPlatform = () => () => {};
 const getUpdateCheckSnapshot = () => isUpdateCheckAvailable();
 const getServerUpdateCheckSnapshot = () => false;
 
+const colorThemeOptions = [
+  ['leaf', 'colorThemeLeaf'],
+  ['amber', 'colorThemeAmber'],
+  ['plum', 'colorThemePlum'],
+  ['gray', 'colorThemeGray'],
+  ['random', 'colorThemeRandom'],
+] as const;
+
 export default function SettingsMenu() {
   const { language, setLanguage, t } = useLanguage();
   const {
     adjustCoolingDuration, adjustPourCount, coolingDurationMinutes, coolingEnabled,
-    pourCount, requestSessionReset, secondsStep, setCoolingEnabled, setSecondsStep,
-    sounds, setSound,
+    pourCount, requestSessionReset, secondsStep, setSecondsStep,
+    sounds, setSound, soundVolume, setSoundVolume,
   } = useTeaSession();
   const { theme, setTheme } = useTheme();
   const { colorTheme, setColorTheme } = useColorTheme();
@@ -40,6 +49,9 @@ export default function SettingsMenu() {
   const soundTriggerRef = useRef<HTMLButtonElement>(null);
   const checkerRef = useRef(createUpdateChecker(checkForAppUpdate));
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [deviceVolume, setDeviceVolume] = useState<DeviceAlertVolume | null>(null);
+  const volumeRevision = useRef(0);
+  const volumeWritePending = useRef(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [soundPhase, setSoundPhase] = useState<keyof TimerSounds | null>(null);
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
@@ -51,6 +63,45 @@ export default function SettingsMenu() {
     getUpdateCheckSnapshot,
     getServerUpdateCheckSnapshot,
   );
+  const usesDeviceVolume = isAndroidApp();
+  const volumeLevel = usesDeviceVolume ? deviceVolume?.level : soundVolume;
+  const canAdjustVolume = !usesDeviceVolume || deviceVolume?.adjustable === true;
+
+  useEffect(() => {
+    if (!usesDeviceVolume || !isMenuOpen) return;
+    let open = true;
+    const refreshVolume = async () => {
+      if (volumeWritePending.current) return;
+      const revision = volumeRevision.current;
+      try {
+        const result = await readDeviceAlertVolume();
+        if (open && revision === volumeRevision.current) setDeviceVolume(result);
+      } catch {
+        if (open && revision === volumeRevision.current) setDeviceVolume(null);
+      }
+    };
+    void refreshVolume();
+    const poll = window.setInterval(() => void refreshVolume(), 500);
+    return () => { open = false; window.clearInterval(poll); };
+  }, [isMenuOpen, usesDeviceVolume]);
+
+  const adjustSoundVolume = async (change: -1 | 1) => {
+    if (volumeLevel === undefined || !canAdjustVolume || volumeWritePending.current) return;
+    const nextLevel = Math.max(1, Math.min(DEFAULT_SOUND_VOLUME, volumeLevel + change));
+    if (!usesDeviceVolume) {
+      setSoundVolume(nextLevel);
+      return;
+    }
+    volumeWritePending.current = true;
+    volumeRevision.current += 1;
+    try {
+      setDeviceVolume(await writeDeviceAlertVolume(nextLevel));
+    } catch {
+      setDeviceVolume(null);
+    } finally {
+      volumeWritePending.current = false;
+    }
+  };
 
   useEffect(() => {
     if (!isAndroidApp()) return;
@@ -222,15 +273,15 @@ export default function SettingsMenu() {
           <div className="settings-menu-row">
             <span>{t('colorThemeSetting')}</span>
             <div className="settings-color-themes" role="group" aria-label={t('colorThemeSetting')}>
-              {(['leaf', 'amber', 'plum'] as const).map((option) => (
+              {colorThemeOptions.map(([option, label]) => (
                 <button
                   key={option}
                   type="button"
                   className={`settings-color-choice settings-color-choice-${option}`}
                   onClick={() => setColorTheme(option)}
                   aria-pressed={colorTheme === option}
-                  aria-label={t(option === 'leaf' ? 'colorThemeLeaf' : option === 'amber' ? 'colorThemeAmber' : 'colorThemePlum')}
-                  title={t(option === 'leaf' ? 'colorThemeLeaf' : option === 'amber' ? 'colorThemeAmber' : 'colorThemePlum')}
+                  aria-label={t(label)}
+                  title={t(label)}
                 >
                   <span className="settings-color-swatch" aria-hidden="true">{colorTheme === option ? '✓' : ''}</span>
                 </button>
@@ -250,24 +301,21 @@ export default function SettingsMenu() {
             </div>
           </div>
 
+          <div className="settings-menu-row settings-pour-row">
+            <span id="settings-pour-count-label">{t('pourCountSetting')}</span>
+            <div className="settings-pour-control" role="group" aria-labelledby="settings-pour-count-label">
+              <button type="button" onClick={() => adjustPourCount(-1)} aria-label={t('decreasePourCount')} disabled={pourCount === 0}>−</button>
+              <output aria-live="polite">{pourCount}</output>
+              <button type="button" onClick={() => adjustPourCount(1)} aria-label={t('increasePourCount')} disabled={pourCount === 99}>+</button>
+            </div>
+          </div>
+
           <div className="settings-menu-row">
             <span>{t('secondsStepSetting')}</span>
             <div className="settings-segmented-control" role="group" aria-label={t('secondsStepSetting')}>
               <button type="button" onClick={() => setSecondsStep(5)} aria-pressed={secondsStep === 5}>5 {t('seconds')}</button>
               <button type="button" onClick={() => setSecondsStep(10)} aria-pressed={secondsStep === 10}>10 {t('seconds')}</button>
             </div>
-          </div>
-
-          <div className="settings-menu-row settings-pour-row">
-            <span id="settings-cooling-label">{t('coolingTimerSetting')}</span>
-            <button
-              type="button"
-              className="settings-cooling-toggle"
-              role="switch"
-              aria-labelledby="settings-cooling-label"
-              aria-checked={coolingEnabled}
-              onClick={() => setCoolingEnabled(!coolingEnabled)}
-            />
           </div>
 
           {coolingEnabled && (
@@ -281,7 +329,7 @@ export default function SettingsMenu() {
             </div>
           )}
 
-          <section className="settings-menu-row" aria-labelledby="settings-sounds-title">
+          <section className="settings-menu-row settings-sounds" aria-labelledby="settings-sounds-title">
             <h3 id="settings-sounds-title">{t('soundsSetting')}</h3>
             {(['brewing', 'cooling'] as const).map((phase) => (
               <div key={phase} className="settings-sound-row">
@@ -301,16 +349,15 @@ export default function SettingsMenu() {
                 </button>
               </div>
             ))}
-          </section>
-
-          <div className="settings-menu-row settings-pour-row">
-            <span>{t('pourCountSetting')}</span>
-            <div className="settings-pour-control">
-              <button type="button" onClick={() => adjustPourCount(-1)} aria-label={t('decreasePourCount')} disabled={pourCount === 0}>−</button>
-              <output aria-live="polite">{pourCount}</output>
-              <button type="button" onClick={() => adjustPourCount(1)} aria-label={t('increasePourCount')} disabled={pourCount === 99}>+</button>
+            <div className="settings-menu-row settings-pour-row">
+              <span>{t('soundVolumeSetting')}</span>
+              <div className="settings-pour-control" role="group" aria-label={t('soundVolumeSetting')}>
+                <button type="button" onClick={() => void adjustSoundVolume(-1)} aria-label={t('decreaseSoundVolume')} disabled={!canAdjustVolume || volumeLevel === 1}>−</button>
+                <output aria-live="polite">{volumeLevel ?? '—'}</output>
+                <button type="button" onClick={() => void adjustSoundVolume(1)} aria-label={t('increaseSoundVolume')} disabled={!canAdjustVolume || volumeLevel === DEFAULT_SOUND_VOLUME}>+</button>
+              </div>
             </div>
-          </div>
+          </section>
 
           <div className="settings-menu-separator" />
 
@@ -353,6 +400,7 @@ export default function SettingsMenu() {
       <SoundPicker
         isOpen={isMenuOpen && soundPhase !== null}
         selected={sounds[soundPhase ?? 'brewing']}
+        volume={soundVolume}
         onSelect={(id) => { if (soundPhase) setSound(soundPhase, id); }}
         onClose={() => setSoundPhase(null)}
         returnFocusRef={soundTriggerRef}

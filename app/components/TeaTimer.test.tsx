@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, type AppState } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LanguageProvider } from './LanguageContext';
@@ -9,10 +10,12 @@ import { TeaSessionProvider } from './TeaSessionContext';
 import TeaTimer from './TeaTimer';
 import SessionResetButton from './SessionResetButton';
 import SettingsMenu from './SettingsMenu';
+import { useColorTheme } from './ThemeToggle';
 import TeaWisdom from './TeaWisdom';
 import Home from '../page';
 import { DiaryProvider } from './DiaryContext';
 import { readDiary, writeDiaryEvent } from '../lib/tea-diary-storage';
+import { applyColorTheme } from '../lib/color-theme';
 import * as sessionStorage from '../lib/tea-session';
 
 vi.mock('@capacitor/app', () => ({
@@ -41,10 +44,63 @@ afterEach(() => {
   document.documentElement.removeAttribute('lang');
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-color-theme');
+  document.documentElement.removeAttribute('data-color-theme-choice');
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it('keeps random selected across launches and never repeats the last palette', () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+  applyColorTheme('leaf');
+  const view = renderSession();
+  fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Random color' }));
+  expect(document.documentElement.dataset.colorTheme).toBe('amber');
+  expect(window.localStorage.getItem('tea-timer-color-theme')).toBe('random');
+  expect(screen.getByRole('button', { name: 'Random color', pressed: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Warm amber', pressed: false })).toBeTruthy();
+
+  view.unmount();
+  delete document.documentElement.dataset.colorTheme;
+  random.mockReturnValue(0.99);
+  applyColorTheme();
+  expect(document.documentElement.dataset.colorTheme).toBe('gray');
+  renderSession();
+  fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+  expect(screen.getByRole('button', { name: 'Random color', pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Plum' }));
+  act(() => applyColorTheme());
+  expect(document.documentElement.dataset.colorTheme).toBe('plum');
+  expect(screen.getByRole('button', { name: 'Plum', pressed: true })).toBeTruthy();
+});
+
+it('changes the Android palette on reopening in random mode after the initial launch', () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  let onState!: (state: AppState) => void;
+  vi.spyOn(App, 'addListener').mockImplementation(async (_event, handler) => {
+    onState = handler as (state: AppState) => void;
+    return { remove: async () => {} };
+  });
+  function ColorThemeProbe() {
+    const { colorTheme } = useColorTheme();
+    return <output>{colorTheme}</output>;
+  }
+  applyColorTheme('leaf');
+  applyColorTheme('random');
+  render(<ColorThemeProbe />);
+
+  act(() => onState({ isActive: true }));
+  expect(document.documentElement.dataset.colorTheme).toBe('amber');
+  act(() => {
+    onState({ isActive: false });
+    onState({ isActive: true });
+  });
+  expect(document.documentElement.dataset.colorTheme).toBe('leaf');
+  expect(screen.getByText('random')).toBeTruthy();
 });
 
 it('keeps the diary inaccessible and does not open its storage during app use', () => {
@@ -65,7 +121,7 @@ it.each(['Light', 'Dark'])('changes color themes independently in %s mode', (mod
   render(<LanguageProvider><TeaSessionProvider><SettingsMenu /><TeaTimer /></TeaSessionProvider></LanguageProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
   fireEvent.click(screen.getByRole('button', { name: mode }));
-  for (const [name, value] of [['Tea leaf', 'leaf'], ['Warm amber', 'amber'], ['Plum', 'plum']]) {
+  for (const [name, value] of [['Tea leaf', 'leaf'], ['Warm amber', 'amber'], ['Plum', 'plum'], ['Light gray', 'gray']]) {
     const choice = screen.getByRole('button', { name });
     fireEvent.click(choice);
     expect(choice.getAttribute('aria-pressed')).toBe('true');
@@ -139,6 +195,36 @@ it('keeps one reel in sync when direction changes before animation finishes', ()
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   }
+});
+
+it('follows a finger before committing a multi-step swipe and then settles on the selected value', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(140);
+  renderSession();
+  const seconds = screen.getByRole('spinbutton', { name: 'sec' });
+  const minutes = screen.getByRole('spinbutton', { name: 'min' });
+  const reel = seconds.querySelector<HTMLElement>('.time-wheel-reel')!;
+  const animation = { cancel: vi.fn(), onfinish: null as (() => void) | null };
+  const animate = vi.fn(() => animation);
+  Object.defineProperties(seconds, {
+    setPointerCapture: { value: vi.fn() },
+    hasPointerCapture: { value: () => true },
+    releasePointerCapture: { value: vi.fn() },
+  });
+  Object.defineProperty(reel, 'animate', { value: animate });
+
+  fireEvent.pointerDown(seconds, { pointerType: 'touch', pointerId: 1, clientY: 180 });
+  fireEvent.pointerMove(seconds, { pointerType: 'touch', pointerId: 1, clientY: 160 });
+  expect(parseFloat(reel.style.transform.slice('translateY('.length))).toBeCloseTo(-35);
+  fireEvent.pointerMove(seconds, { pointerType: 'touch', pointerId: 1, clientY: 25 });
+  expect(seconds.getAttribute('aria-valuenow')).toBe('10');
+  expect(animate).not.toHaveBeenCalled();
+
+  fireEvent.pointerUp(seconds, { pointerType: 'touch', pointerId: 1, clientY: 25 });
+  expect(seconds.getAttribute('aria-valuenow')).toBe('40');
+  expect(minutes.getAttribute('aria-valuenow')).toBe('0');
+  expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: 360 }));
+  act(() => animation.onfinish?.());
+  expect(reel.textContent).toBe('40');
 });
 
 it('keeps the timer running while the full-screen dialogs are open', () => {
@@ -498,6 +584,28 @@ const renderSession = () => render(
   <LanguageProvider><TeaSessionProvider><SettingsMenu /><TeaTimer /></TeaSessionProvider></LanguageProvider>,
 );
 
+it('shows the main pour count below the language selector and shares counter adjustments', () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const view = renderSession();
+  const mainCount = () => view.container.querySelector('.brew-counter-value')?.textContent;
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+  act(() => { vi.advanceTimersByTime(10_000); });
+  expect(mainCount()).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+
+  const language = screen.getByRole('group', { name: 'Language' });
+  const counter = screen.getByRole('group', { name: 'Brew count' });
+  expect(language.closest('.settings-menu-row')?.nextElementSibling).toBe(counter.closest('.settings-menu-row'));
+  const menuCount = () => within(counter).getByRole('status').textContent;
+  expect(menuCount()).toBe('1');
+  fireEvent.click(within(counter).getByRole('button', { name: 'Increase brew count' }));
+  expect(menuCount()).toBe('2');
+  expect(mainCount()).toBe('2');
+  fireEvent.click(within(counter).getByRole('button', { name: 'Decrease brew count' }));
+  expect(menuCount()).toBe('1');
+  expect(mainCount()).toBe('1');
+});
+
 function saveIdleSession(lastPourCompletedAt?: number) {
   sessionStorage.writeWebTeaSession({
     ...sessionStorage.emptyTeaSession(),
@@ -507,7 +615,7 @@ function saveIdleSession(lastPourCompletedAt?: number) {
     coolingEnabled: false,
     coolingDurationMinutes: 5,
     lastPourCompletedAt,
-    sounds: { brewing: 'gong_clear', cooling: 'silent' },
+    sounds: { brewing: 'gong_clear', cooling: 'singing_bowl' },
   });
 }
 
@@ -515,77 +623,58 @@ function resumeSession() {
   act(() => { window.dispatchEvent(new Event('pageshow')); });
 }
 
-function enableSessionDialog() {
-  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-}
-
-it.each([10, 119, 120])('checks the timeout only on return after %i minutes', (minutes) => {
-  enableSessionDialog();
-  const completedAt = Date.now();
-  saveIdleSession(completedAt);
+it('resets the running cooling timer and pours exactly one hour after starting a brew', () => {
   renderSession();
-  vi.setSystemTime(completedAt + minutes * sessionStorage.MINUTE_MS);
-  expect(screen.queryByRole('dialog')).toBeNull();
-  resumeSession();
-  expect(Boolean(screen.queryByRole('dialog', { name: 'Start a new tea session?' }))).toBe(minutes === 120);
-});
-
-it.each(['empty', 'without a timestamp', 'brewing', 'cooling'])('does not prompt when the session is %s', (state) => {
-  enableSessionDialog();
-  const now = Date.now();
-  if (state !== 'empty') saveIdleSession(state === 'without a timestamp' ? undefined : now - sessionStorage.SESSION_TIMEOUT_MS);
-  if (state === 'brewing' || state === 'cooling') {
-    const saved = sessionStorage.readWebTeaSession()!;
-    const startedAt = state === 'brewing' ? now : now - 10_000;
-    const timer = { id: 'active-brew', startedAt, endAt: startedAt + 10_000, duration: 10 };
-    sessionStorage.writeWebTeaSession({ ...saved, timer: state === 'brewing'
-      ? { ...timer, phase: 'brewing' }
-      : { ...timer, phase: 'cooling', coolingDurationMs: 180_000, coolingAlertEnabled: false, coolingAlertHandled: false } });
-  }
-  const view = renderSession();
-  resumeSession();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(view.container.querySelector('.brew-counter-value')?.textContent).toBe(state === 'empty' ? '0' : '3');
-});
-
-it('continues yesterday’s session until a new launch and updates the timestamp on the next pour', () => {
-  enableSessionDialog();
-  const yesterday = Date.now() - 24 * 60 * sessionStorage.MINUTE_MS;
-  saveIdleSession(yesterday);
-  const view = renderSession();
-  expect(screen.getByRole('dialog', { name: 'Start a new tea session?' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  resumeSession();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(sessionStorage.readWebTeaSession()).toMatchObject({ pourCount: 3, lastPourCompletedAt: yesterday });
-
-  view.unmount();
-  renderSession();
-  expect(screen.getByRole('dialog')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  const endAt = Date.now() + 30_000;
+  const startedAt = Date.now();
   fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-  act(() => { vi.advanceTimersByTime(30_000); });
-  expect(sessionStorage.readWebTeaSession()).toMatchObject({ pourCount: 4, lastPourCompletedAt: endAt, timer: { pourNumber: 4 } });
+  act(() => { vi.advanceTimersByTime(sessionStorage.SESSION_TIMEOUT_MS - 1); });
+  expect(sessionStorage.readWebTeaSession()).toMatchObject({
+    lastActivityAt: startedAt, pourCount: 1, timer: { phase: 'cooling' },
+  });
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(sessionStorage.readWebTeaSession()).toEqual(sessionStorage.emptyTeaSession());
+  expect(screen.getByLabelText('No active timers')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('starts a new session and preserves the duration and settings', () => {
-  enableSessionDialog();
+it('postpones the reset when the user changes the timer and catches up on return', () => {
+  const startedAt = Date.now();
+  saveIdleSession(startedAt);
+  renderSession();
+  const editedAt = startedAt + 50 * sessionStorage.MINUTE_MS;
+  vi.setSystemTime(editedAt);
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'sec' }), { key: 'ArrowUp' });
+  vi.setSystemTime(startedAt + sessionStorage.SESSION_TIMEOUT_MS);
+  resumeSession();
+  expect(sessionStorage.readWebTeaSession()).toMatchObject({ lastActivityAt: editedAt, durationSeconds: 40, pourCount: 3 });
+  vi.setSystemTime(editedAt + sessionStorage.SESSION_TIMEOUT_MS);
+  resumeSession();
+  expect(sessionStorage.readWebTeaSession()).toMatchObject({ durationSeconds: 10, pourCount: 0, timer: null });
+});
+
+it('opens an expired saved session at the default duration and keeps preferences', () => {
   saveIdleSession(Date.now() - sessionStorage.SESSION_TIMEOUT_MS);
   window.localStorage.setItem('tea-timer-seconds-step', '5');
   const view = renderSession();
-  fireEvent.click(screen.getByRole('button', { name: 'Start new' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(view.container.querySelector('.brew-counter-value')?.textContent).toBe('0');
   expect(sessionStorage.readWebTeaSession()).toMatchObject({
-    sessionId: null, timer: null, pourCount: 0, durationSeconds: 30, coolingEnabled: false, coolingDurationMinutes: 5,
-    sounds: { brewing: 'gong_clear', cooling: 'silent' },
+    sessionId: null, timer: null, pourCount: 0, durationSeconds: 10, coolingEnabled: false, coolingDurationMinutes: 5,
+    sounds: { brewing: 'gong_clear', cooling: 'singing_bowl' },
   });
   expect(sessionStorage.readWebTeaSession()?.lastPourCompletedAt).toBeUndefined();
   expect(window.localStorage.getItem('tea-timer-seconds-step')).toBe('5');
   fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-  expect(screen.getByLabelText('00:30 remaining')).toBeTruthy();
+  expect(screen.getByLabelText('00:10 remaining')).toBeTruthy();
+});
+
+it('gives legacy data without an activity timestamp an hour from its first restoration', () => {
+  saveIdleSession();
+  const restoredAt = Date.now();
+  renderSession();
+  expect(sessionStorage.readWebTeaSession()).toMatchObject({ lastActivityAt: restoredAt, pourCount: 3 });
+  act(() => { vi.advanceTimersByTime(sessionStorage.SESSION_TIMEOUT_MS); });
+  expect(sessionStorage.readWebTeaSession()).toMatchObject({ pourCount: 0, timer: null });
 });
 
 it('restores the selected duration, same timer and remaining time after a web reload', () => {
@@ -675,6 +764,7 @@ it('waits for native restoration and immediately reconciles time on Capacitor re
   const startedAt = Date.now() - 2000;
   const saved: sessionStorage.SavedTeaSession = {
     ...sessionStorage.emptyTeaSession(), sessionId: 'native-session',
+    lastActivityAt: startedAt,
     timer: { id: 'native-timer', startedAt, endAt: startedAt + 10000, duration: 10, phase: 'brewing' },
   };
   const first = render(<LanguageProvider><TeaSessionProvider><TeaTimer /></TeaSessionProvider></LanguageProvider>);
@@ -694,6 +784,11 @@ it('waits for native restoration and immediately reconciles time on Capacitor re
   await act(async () => { render(<LanguageProvider><TeaSessionProvider><TeaTimer /></TeaSessionProvider></LanguageProvider>); });
   expect(screen.getByLabelText('-00:04 cooling')).toBeTruthy();
   expect(write).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(startedAt + sessionStorage.SESSION_TIMEOUT_MS);
+  await act(async () => { listeners.forEach((listener) => listener({ isActive: true })); });
+  expect(write).toHaveBeenLastCalledWith(sessionStorage.emptyTeaSession());
+  expect(screen.getByLabelText('No active timers')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('replays a pending completion alongside existing IndexedDB history without counting twice', async () => {

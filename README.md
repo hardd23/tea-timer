@@ -10,20 +10,20 @@
   &nbsp;·&nbsp;
   <a href="https://my-tea-timer.vercel.app/"><strong>Open Timer</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/hardd23/tea-timer/releases/download/v1.3.2/Tea-Timer-1.3.2.apk"><strong>Download Tea Timer 1.3.2 for Android</strong></a>
+  <a href="https://github.com/hardd23/tea-timer/releases/download/v1.3.3/Tea-Timer-1.3.3.apk"><strong>Download Tea Timer 1.3.3 for Android</strong></a>
 </p>
 
 <p align="center">
   <a href="https://hardd23.github.io/tea-timer/"><img src="https://img.shields.io/badge/Website-GitHub_Pages-327452?style=flat-square" alt="App website on GitHub Pages"></a>
   <a href="https://my-tea-timer.vercel.app/"><img src="https://img.shields.io/badge/Web--version-Open-2e7d32?style=flat-square" alt="Open the web version"></a>
-  <a href="https://github.com/hardd23/tea-timer/releases/download/v1.3.2/Tea-Timer-1.3.2.apk"><img src="https://img.shields.io/badge/Android-APK-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Download the Android APK"></a>
-  <a href="#whats-new-in-132"><img src="https://img.shields.io/badge/Version-1.3.2-397b59?style=flat-square" alt="Version 1.3.2"></a>
+  <a href="https://github.com/hardd23/tea-timer/releases/download/v1.3.3/Tea-Timer-1.3.3.apk"><img src="https://img.shields.io/badge/Android-APK-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Download the Android APK"></a>
+  <a href="#whats-new-in-133"><img src="https://img.shields.io/badge/Version-1.3.3-397b59?style=flat-square" alt="Version 1.3.3"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5f6b61?style=flat-square" alt="MIT License"></a>
 </p>
 
 ## Tea Timer Interface
 
-The screenshots show Tea Timer 1.3.2 in dark mode.
+The dark-mode screenshots are from Tea Timer 1.3.2.
 
 <p align="center">
   <img src="./assets/readme/screenshots/tea-timer-idle.png" width="218" alt="Tea Timer — selecting minutes and seconds before starting">
@@ -53,19 +53,20 @@ The screenshots show Tea Timer 1.3.2 in dark mode.
 | --- | --- |
 | ⏳ | Minute and second wheels with gesture, mouse wheel, and keyboard controls; choose 5- or 10-second steps. |
 | 🍵 | Brewing countdown followed by a cooling timer with softly pulsing digits and an optional alert after 1–5 minutes. |
-| 🔔 | Independently preview, select, or mute the sounds for brewing and cooling. Android background notifications include the infusion number and brewing time. |
-| 🔢 | Saved tea sessions with an infusion counter up to 99 and a prompt after a two-hour break when the timer is stopped. |
-| 🌗 | Light and dark modes with three independently selectable accent palettes, remembered on the device. |
+| 🔔 | Preview and choose Long Bowl, Short Gong, or No sound for each phase. Both signals share a five-level volume control. Android background notifications include the infusion number and brewing time. |
+| 🔢 | The infusion count is saved between launches and can be adjusted in Settings. The timer and count reset after an hour of inactivity. |
+| 🌗 | Light and dark modes with four accent palettes and a random option that changes the palette when you open the app. |
 | RU / EN | Russian and English interfaces without reloading the page. |
 | 💬 | 315 tea sayings in random order, with a 10-second reading pause. |
 | ↻ | Android update checks and verified APK downloads through GitHub Releases. |
 
-## What's New in 1.3.2
+## What's New in 1.3.3
 
-- Android shows one notification at a time when the app is in the background or the screen is locked. Returning to Tea Timer clears it.
-- After a two-hour break, Tea Timer offers to continue the saved session or start a new one while keeping your selected brew duration and preferences.
-- Brewing and cooling have distinct digit colors. Slightly smaller digits and a separate minus sign keep the reading centered. The negative countdown respects reduced motion.
-- Four bowl and gong recordings can be previewed and selected separately for brewing and cooling. Either signal can be muted. Sounds are prepared in advance, and each timer alert replaces any audio already playing.
+- The timer and infusion count reset automatically after one hour of inactivity.
+- The time wheels follow swipes more smoothly. Infusion count adjustments in Settings appear on the main screen.
+- Long Bowl and Short Gong are louder and matched in level. The five-level control follows the system notification volume on Android.
+- A light gray palette, a random color option, and consistent buttons in the quote and reset dialogs.
+- The footer offers two ways to support the author: Tribute and DonationAlerts.
 
 See the [bilingual changelog](./CHANGELOG.md) for the full release notes.
 
@@ -74,10 +75,10 @@ See the [bilingual changelog](./CHANGELOG.md) for the full release notes.
 1. Select minutes and seconds on the vertical wheels and press “Start.”
 2. During brewing, the timer border shows the countdown progress.
 3. When brewing ends, the timer starts showing cooling time with a minus sign and the counter adds an infusion. A sound plays if enabled.
-4. In Settings, choose the cooling delay and pick or mute either sound independently.
-5. Select “Reset tea session” in Settings to start over.
+4. In Settings, choose the cooling delay, adjust the volume, and pick or mute either sound.
+5. Select “Reset tea session” in Settings to start over immediately. The app also resets the timer and count after an hour of inactivity.
 
-Tea Timer uses the saved session and actual brew end time to restore the timer phase and infusion count when you reopen the app. On Android, allow notifications and alarms for alerts while the screen is locked.
+If you reopen the app within an hour of your last interaction, Tea Timer restores the timer phase and infusion count. On Android, allow notifications and alarms for alerts while the screen is locked.
 
 ## Open or Install
 
@@ -91,7 +92,7 @@ Open [my-tea-timer.vercel.app](https://my-tea-timer.vercel.app/) in a modern bro
 
 ### Android
 
-Download [Tea-Timer-1.3.2.apk](https://github.com/hardd23/tea-timer/releases/download/v1.3.2/Tea-Timer-1.3.2.apk), open it on your Android device, and confirm the installation. Install the APK over an existing copy signed with the same certificate to keep data saved by that version. See [Releases](https://github.com/hardd23/tea-timer/releases) for other versions.
+Download [Tea-Timer-1.3.3.apk](https://github.com/hardd23/tea-timer/releases/download/v1.3.3/Tea-Timer-1.3.3.apk), open it on your Android device, and confirm the installation. Install the APK over an existing copy signed with the same certificate to keep data saved by that version. See [Releases](https://github.com/hardd23/tea-timer/releases) for other versions.
 
 > Android may ask you to allow app installation from this source — this is a standard system message for APK files downloaded outside Google Play.
 
@@ -113,7 +114,7 @@ In Settings, choose “Check for updates” to find the latest stable release an
 - [Android releases](https://github.com/hardd23/tea-timer/releases)
 - [Telegram @hardd23](https://t.me/hardd23)
 - [GitHub repository](https://github.com/hardd23/tea-timer)
-- [Buy the author tea](https://web.tribute.tg/d/OyG)
+- Buy the author tea via [Tribute](https://web.tribute.tg/d/OyG) or [DonationAlerts](https://dalink.to/hardd23)
 
 ## License
 

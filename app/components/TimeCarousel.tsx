@@ -16,26 +16,46 @@ interface TimeWheelProps {
   step: number;
   unit: '\u2032' | '\u2033';
   value: number;
-  onStep: (direction: 1 | -1) => void;
+  onStep: (steps: number) => void;
   onSet: (value: number) => void;
 }
 
 interface PointerDragState {
   pointerId: number;
-  lastY: number;
-  distance: number;
+  startY: number;
+  startPosition: number;
+  spacing: number;
   stepDistance: number;
+  visibleIndex: number | null;
 }
 
 const INPUT_STEP_RATIO = 0.4;
 const MIN_INPUT_STEP_PX = 48;
 const WHEEL_LINE_PX = 20;
 const WHEEL_IDLE_RESET_MS = 180;
+const SWIPE_SETTLE_MS = 360;
 
 const getInputStepDistance = (height: number) =>
   Math.max(MIN_INPUT_STEP_PX, height * INPUT_STEP_RATIO);
 
 const padTimePart = (value: number) => value.toString().padStart(2, '0');
+const wrap = (value: number, range: number) => ((value % range) + range) % range;
+
+function addNumber(reel: HTMLElement, value: number, index: number, spacing: number) {
+  const item = reel.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? document.createElement('span');
+  item.className = 'time-wheel-number';
+  item.dataset.index = String(index);
+  item.textContent = padTimePart(value);
+  item.style.top = `calc(50% + ${index * spacing}px)`;
+  if (!item.parentNode) reel.appendChild(item);
+}
+
+const reelOffset = (reel: HTMLElement) => {
+  const transform = getComputedStyle(reel).transform;
+  return transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+};
+
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function TimeWheel({
   ariaLabel,
@@ -53,34 +73,20 @@ function TimeWheel({
   const reelRef = useRef<HTMLSpanElement>(null);
   const reelStateRef = useRef<{ value: number; index: number; animation: Animation | null } | null>(null);
 
+  const resetReel = useCallback((reel: HTMLElement, value: number) => {
+    reel.replaceChildren();
+    reel.style.transform = 'translateY(0px)';
+    addNumber(reel, value, 0, 0);
+    reelStateRef.current = { value, index: 0, animation: null };
+  }, []);
+
   useLayoutEffect(() => {
     const reel = reelRef.current;
     if (!reel) return;
 
     const state = reelStateRef.current;
-    const addNumber = (number: number, index: number, spacing: number) => {
-      const existing = reel.querySelector<HTMLElement>(`[data-index="${index}"]`);
-      if (existing) {
-        existing.textContent = padTimePart(number);
-        existing.style.top = `calc(50% + ${index * spacing}px)`;
-        return;
-      }
-      const item = document.createElement('span');
-      item.className = 'time-wheel-number';
-      item.dataset.index = String(index);
-      item.textContent = padTimePart(number);
-      item.style.top = `calc(50% + ${index * spacing}px)`;
-      reel.appendChild(item);
-    };
-    const reset = () => {
-      reel.replaceChildren();
-      reel.style.transform = 'translateY(0px)';
-      addNumber(value, 0, 0);
-      reelStateRef.current = { value, index: 0, animation: null };
-    };
-
     if (!state) {
-      reset();
+      resetReel(reel, value);
       return;
     }
     if (value === state.value) return;
@@ -89,19 +95,18 @@ function TimeWheel({
     const forward = (value - state.value + range) % range;
     const backward = (state.value - value + range) % range;
     const spacing = (wheelRef.current?.clientHeight ?? 0) * 0.7;
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if ((forward !== step && backward !== step) || !spacing || reducedMotion || typeof reel.animate !== 'function' || Math.abs(state.index) > 20) {
+    pointerDragRef.current = null;
+    if ((forward !== step && backward !== step) || !spacing || prefersReducedMotion() || typeof reel.animate !== 'function' || Math.abs(state.index) > 20) {
       state.animation?.cancel();
-      reset();
+      resetReel(reel, value);
       return;
     }
 
-    const currentTransform = getComputedStyle(reel).transform;
-    const currentOffset = currentTransform === 'none' ? 0 : new DOMMatrixReadOnly(currentTransform).m42;
+    const currentOffset = reelOffset(reel);
     state.animation?.cancel();
     const nextIndex = state.index + (forward === step ? 1 : -1);
     const targetOffset = -nextIndex * spacing;
-    addNumber(value, nextIndex, spacing);
+    addNumber(reel, value, nextIndex, spacing);
     reel.style.transform = `translateY(${targetOffset}px)`;
     const animation = reel.animate(
       [{ transform: `translateY(${currentOffset}px)` }, { transform: `translateY(${targetOffset}px)` }],
@@ -109,9 +114,9 @@ function TimeWheel({
     );
     reelStateRef.current = { value, index: nextIndex, animation };
     animation.onfinish = () => {
-      if (reelStateRef.current?.animation === animation) reset();
+      if (reelStateRef.current?.animation === animation) resetReel(reel, value);
     };
-  }, [max, step, value]);
+  }, [max, resetReel, step, value]);
 
   useEffect(() => () => reelStateRef.current?.animation?.cancel(), []);
 
@@ -168,41 +173,96 @@ function TimeWheel({
   }, [onStep]);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const reel = reelRef.current;
+    const state = reelStateRef.current;
+    if (!reel || !state || pointerDragRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
 
+    const height = event.currentTarget.clientHeight;
+    const spacing = prefersReducedMotion() || typeof reel.animate !== 'function' ? 0 : height * 0.7;
+    const startPosition = state.animation && spacing ? -reelOffset(reel) / spacing - state.index : 0;
+    state.animation?.cancel();
+    state.animation = null;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointerDragRef.current = {
       pointerId: event.pointerId,
-      lastY: event.clientY,
-      distance: 0,
-      stepDistance: getInputStepDistance(event.currentTarget.clientHeight),
+      startY: event.clientY,
+      startPosition,
+      spacing,
+      stepDistance: getInputStepDistance(height),
+      visibleIndex: null,
     };
+    if (startPosition) showDragPosition(reel, state, pointerDragRef.current, startPosition);
+  };
+
+  const showDragPosition = (
+    reel: HTMLElement,
+    state: { value: number; index: number },
+    drag: PointerDragState,
+    position: number,
+  ) => {
+    const center = Math.round(position) + state.index;
+    if (drag.visibleIndex !== center) {
+      for (const item of reel.querySelectorAll<HTMLElement>('[data-index]')) {
+        const index = Number(item.dataset.index);
+        if (index < center - 1 || index > center + 1) item.remove();
+      }
+      for (let index = center - 1; index <= center + 1; index++) {
+        const number = wrap(state.value + (index - state.index) * step, max + step);
+        addNumber(reel, number, index, drag.spacing);
+      }
+      drag.visibleIndex = center;
+    }
+    reel.style.transform = `translateY(${-(position + state.index) * drag.spacing}px)`;
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = pointerDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    const reel = reelRef.current;
+    const state = reelStateRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !drag.spacing || !reel || !state) return;
 
     event.preventDefault();
-    const movement = drag.lastY - event.clientY;
-    drag.lastY = event.clientY;
-    drag.distance += movement;
-
-    while (Math.abs(drag.distance) >= drag.stepDistance) {
-      const direction = drag.distance > 0 ? 1 : -1;
-      onStep(direction);
-      drag.distance -= direction * drag.stepDistance;
-    }
+    const position = drag.startPosition + (drag.startY - event.clientY) / drag.stepDistance;
+    showDragPosition(reel, state, drag, position);
   };
 
   const finishPointerDrag = (event: PointerEvent<HTMLDivElement>) => {
     const drag = pointerDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    const reel = reelRef.current;
+    const state = reelStateRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !reel || !state) return;
 
+    pointerDragRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    pointerDragRef.current = null;
+    if (event.type !== 'pointerup') {
+      resetReel(reel, state.value);
+      return;
+    }
+
+    const distance = (drag.startY - event.clientY) / drag.stepDistance;
+    const position = drag.startPosition + distance;
+    const steps = distance === 0 ? 0 : Math.sign(position) * Math.round(Math.abs(position));
+    const nextValue = wrap(state.value + steps * step, max + step);
+    const nextIndex = state.index + steps;
+    if (!drag.spacing || position === steps) {
+      resetReel(reel, nextValue);
+    } else {
+      showDragPosition(reel, state, drag, position);
+      addNumber(reel, nextValue, nextIndex, drag.spacing);
+      const offset = reel.style.transform;
+      reel.style.transform = `translateY(${-nextIndex * drag.spacing}px)`;
+      const animation = reel.animate(
+        [{ transform: offset }, { transform: reel.style.transform }],
+        { duration: SWIPE_SETTLE_MS, easing: 'cubic-bezier(0.25, 0.65, 0.3, 1)' },
+      );
+      reelStateRef.current = { value: nextValue, index: nextIndex, animation };
+      animation.onfinish = () => {
+        if (reelStateRef.current?.animation === animation) resetReel(reel, nextValue);
+      };
+    }
+    if (steps) onStep(steps);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -240,6 +300,7 @@ function TimeWheel({
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}
       onPointerCancel={finishPointerDrag}
+      onLostPointerCapture={finishPointerDrag}
     >
       <span className="time-wheel-value" aria-hidden="true">
         <span className="time-wheel-window"><span className="time-wheel-reel" ref={reelRef} /></span>
@@ -264,19 +325,15 @@ export default function TimeCarousel({ value, onChange }: TimeCarouselProps) {
     onChange(nextValue);
   }, [onChange]);
 
-  const stepMinutes = useCallback((direction: 1 | -1) => {
+  const stepMinutes = useCallback((steps: number) => {
     const currentMinutes = Math.floor(valueRef.current / 60);
     const currentSeconds = valueRef.current % 60;
-    commitValue((currentMinutes + direction + 60) % 60, currentSeconds);
+    commitValue(wrap(currentMinutes + steps, 60), currentSeconds);
   }, [commitValue]);
 
-  const stepSeconds = useCallback((direction: 1 | -1) => {
-    const currentMinutes = Math.floor(valueRef.current / 60);
-    const currentSeconds = valueRef.current % 60;
-    const nextSeconds = (currentSeconds + direction * secondsStep + 60) % 60;
-    const crossesMinute = direction === 1 ? nextSeconds < currentSeconds : nextSeconds > currentSeconds;
-    const nextMinutes = (currentMinutes + (crossesMinute ? direction : 0) + 60) % 60;
-    commitValue(nextMinutes, nextSeconds);
+  const stepSeconds = useCallback((steps: number) => {
+    const total = wrap(valueRef.current + steps * secondsStep, 60 * 60);
+    commitValue(Math.floor(total / 60), total % 60);
   }, [commitValue, secondsStep]);
 
   const setMinutes = useCallback((minutes: number) => {

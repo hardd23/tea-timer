@@ -1,6 +1,6 @@
 {
   "name": "tea-timer",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "private": true,
   "description": "A tea brewing and cooling timer with customizable sounds and saved tea sessions.",
   "license": "MIT",

@@ -17,12 +17,12 @@ import { useDiary } from './DiaryContext';
 import {
   clampPourCount, DEFAULT_COOLING_MINUTES, emptyTeaSession, MINUTE_MS, playTimerSignal,
   readNativeTeaSession, readWebTeaSession, requestNativeTimerAlerts, sessionId,
-  SESSION_TIMEOUT_MS, TEA_SESSION_KEY, usesNativeTeaSession, writeNativeTeaSession, writeWebTeaSession,
+  sessionExpiry, TEA_SESSION_KEY, usesNativeTeaSession, writeNativeTeaSession, writeWebTeaSession,
   type CoolingDurationMinutes, type SavedTeaSession, type SavedTimer, type SessionDiaryEvent,
 } from '../lib/tea-session';
-import { prepareTimerSounds, stopTimerAudio, unlockTimerAudio, type TimerSoundId, type TimerSounds } from '../lib/timer-sounds';
+import { DEFAULT_SOUND_VOLUME, DEFAULT_TIMER_SOUND_ID, normalizeSoundVolume, prepareTimerSounds, stopTimerAudio, unlockTimerAudio, type TimerSoundId, type TimerSounds } from '../lib/timer-sounds';
 
-const defaultSounds: TimerSounds = { brewing: 'default', cooling: 'default' };
+const defaultSounds: TimerSounds = { brewing: DEFAULT_TIMER_SOUND_ID, cooling: DEFAULT_TIMER_SOUND_ID };
 
 type SecondsStep = 5 | 10;
 const STEP_KEY = 'tea-timer-seconds-step';
@@ -51,7 +51,6 @@ interface TeaSessionContextValue {
   durationSeconds: number;
   setDurationSeconds: Dispatch<SetStateAction<number>>;
   coolingEnabled: boolean;
-  setCoolingEnabled: (enabled: boolean) => void;
   coolingDurationMinutes: CoolingDurationMinutes;
   adjustCoolingDuration: (change: -1 | 1) => void;
   isTeaCoolingTooLong: boolean;
@@ -60,14 +59,14 @@ interface TeaSessionContextValue {
   adjustPourCount: (amount: number) => void;
   timer: SavedTimer | null;
   sounds: TimerSounds;
+  soundVolume: number;
+  setSoundVolume: (volume: number) => void;
   setSound: (phase: SavedTimer['phase'], sound: TimerSoundId) => void;
   startTimer: () => void;
   completePour: (timerId: string, playSound: boolean) => void;
   completeCoolingAlert: (timerId: string, playSound: boolean) => void;
   stopTimer: (timerId: string) => void;
-  resetSession: (preserveDuration?: boolean) => void;
-  isStaleSessionPromptOpen: boolean;
-  continueSession: () => void;
+  resetSession: () => void;
   registerSessionResetHandler: (handler: () => void) => () => void;
   requestSessionReset: () => void;
 }
@@ -91,50 +90,16 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
   const [isTeaCoolingTooLong, setIsTeaCoolingTooLong] = useState(false);
   const secondsStep = useSyncExternalStore<SecondsStep>(subscribeStep, getStep, () => 10);
   const sessionResetHandlerRef = useRef<(() => void) | null>(null);
-  const [staleSession, setStaleSession] = useState<{ id: string; completedAt: number } | null>(null);
-  const continuedSession = useRef(false);
   const restored = snapshot !== undefined;
   const sounds = snapshot?.sounds ?? defaultSounds;
 
   useEffect(() => {
-    if (!native) prepareTimerSounds('default', sounds.brewing, sounds.cooling);
+    if (!native) prepareTimerSounds(DEFAULT_TIMER_SOUND_ID, sounds.brewing, sounds.cooling);
   }, [native, sounds.brewing, sounds.cooling]);
 
   useEffect(() => {
     if (!native) return stopTimerAudio;
   }, [native]);
-
-  useEffect(() => {
-    if (!restored) return;
-
-    const checkSession = () => {
-      const saved = current.current;
-      if (continuedSession.current || !saved?.sessionId || saved.timer || saved.lastPourCompletedAt === undefined) return;
-      if (Date.now() - saved.lastPourCompletedAt >= SESSION_TIMEOUT_MS) {
-        setStaleSession({ id: saved.sessionId, completedAt: saved.lastPourCompletedAt });
-      }
-    };
-    const checkVisibleSession = () => {
-      if (document.visibilityState === 'visible') checkSession();
-    };
-    checkVisibleSession();
-    document.addEventListener('visibilitychange', checkVisibleSession);
-    window.addEventListener('pageshow', checkVisibleSession);
-    const listener = native ? App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) checkSession();
-    }) : undefined;
-
-    return () => {
-      document.removeEventListener('visibilitychange', checkVisibleSession);
-      window.removeEventListener('pageshow', checkVisibleSession);
-      void listener?.then((handle) => handle.remove()).catch(() => {});
-    };
-  }, [native, restored]);
-
-  const continueSession = useCallback(() => {
-    continuedSession.current = true;
-    setStaleSession(null);
-  }, []);
 
   useEffect(() => {
     if (!native) return;
@@ -189,9 +154,10 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
     : undefined;
   const legacyId = legacy?.id ?? null;
   const legacyCount = legacy?.count ?? 0;
+  const legacyActivity = legacy?.lastActivity;
   const getCurrent = useCallback((): SavedTeaSession => current.current ?? {
-    ...emptyTeaSession(), sessionId: legacyId, pourCount: legacyCount,
-  }, [legacyId, legacyCount]);
+    ...emptyTeaSession(), sessionId: legacyId, pourCount: legacyCount, lastActivityAt: legacyActivity,
+  }, [legacyActivity, legacyId, legacyCount]);
   const addDiaryEvent = useCallback((session: SavedTeaSession, event: SessionDiaryEvent): SavedTeaSession => (
     syncDiary ? { ...session, pendingDiary: [...session.pendingDiary, event] } : session
   ), [syncDiary]);
@@ -221,13 +187,19 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
   const setDurationSeconds = useCallback<Dispatch<SetStateAction<number>>>((value) => {
     const state = getCurrent();
     const duration = typeof value === 'function' ? value(state.durationSeconds) : value;
-    if (duration !== state.durationSeconds) save({ ...state, durationSeconds: duration });
+    if (duration !== state.durationSeconds) save({ ...state, durationSeconds: duration, lastActivityAt: Date.now() });
   }, [getCurrent, save]);
 
   const setSound = useCallback((phase: SavedTimer['phase'], sound: TimerSoundId) => {
     const state = getCurrent();
     const sounds = state.sounds ?? defaultSounds;
     if (sounds[phase] !== sound) save({ ...state, sounds: { ...sounds, [phase]: sound } });
+  }, [getCurrent, save]);
+
+  const setSoundVolume = useCallback((value: number) => {
+    const state = getCurrent();
+    const soundVolume = normalizeSoundVolume(value);
+    if (soundVolume !== (state.soundVolume ?? DEFAULT_SOUND_VOLUME)) save({ ...state, soundVolume });
   }, [getCurrent, save]);
 
   const setSecondsStep = useCallback((step: SecondsStep) => {
@@ -271,14 +243,14 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
 
   const saveTimerEvent = useCallback((next: SavedTeaSession, timerId: string, phase: SavedTimer['phase'], sound: boolean) => {
     // Android claims the event against the current snapshot before replacing it.
-    if (sound) playTimerSignal(timerId, phase, native, (next.sounds ?? defaultSounds)[phase]);
+    if (sound) playTimerSignal(timerId, phase, native, (next.sounds ?? defaultSounds)[phase], next.soundVolume);
     save(next);
   }, [native, save]);
 
   const completePour = useCallback((timerId: string, playSound: boolean) => {
     const state = getCurrent();
-    if (state.timer?.id !== timerId) return;
     const at = Date.now();
+    if (state.timer?.id !== timerId || at >= (sessionExpiry(state.lastActivityAt) ?? Infinity)) return;
     const next = coolIfDue(state, at);
     if (next === state) return;
     const signal = playSound && (next.timer?.phase !== 'cooling' || !next.timer.coolingAlertEnabled
@@ -289,19 +261,11 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
   const completeCoolingAlert = useCallback((timerId: string, playSound: boolean) => {
     const state = getCurrent();
     const timer = state.timer;
+    const at = Date.now();
     if (timer?.id !== timerId || timer.phase !== 'cooling' || !timer.coolingAlertEnabled || timer.coolingAlertHandled ||
-      Date.now() < timer.endAt + timer.coolingDurationMs) return;
+      at >= (sessionExpiry(state.lastActivityAt) ?? Infinity) || at < timer.endAt + timer.coolingDurationMs) return;
     saveTimerEvent({ ...state, timer: { ...timer, coolingAlertHandled: true } }, timerId, 'cooling', playSound);
   }, [getCurrent, saveTimerEvent]);
-
-  const setCoolingEnabled = useCallback((enabled: boolean) => {
-    const state = getCurrent();
-    if (state.coolingEnabled === enabled) return;
-    const timer = !enabled && state.timer?.phase === 'cooling'
-      ? { ...state.timer, coolingAlertEnabled: false }
-      : state.timer;
-    save({ ...state, coolingEnabled: enabled, timer });
-  }, [getCurrent, save]);
 
   const adjustCoolingDuration = useCallback((change: -1 | 1) => {
     const state = getCurrent();
@@ -320,7 +284,7 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
       id: sessionId(), duration: state.durationSeconds, startedAt: at,
       endAt: at + state.durationSeconds * 1000, phase: 'brewing',
     };
-    save(addDiaryEvent({ ...state, sessionId: id, timer }, {
+    save(addDiaryEvent({ ...state, sessionId: id, timer, lastActivityAt: at }, {
       type: 'start', id: `start:${timer.id}`, at, sessionId: id, timerId: timer.id, duration: timer.duration,
     }));
     if (native) void requestNativeTimerAlerts().catch(() => {});
@@ -332,7 +296,7 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
 
     const at = Date.now();
     const next = coolIfDue(state, at);
-    save(addDiaryEvent({ ...next, timer: null }, {
+    save(addDiaryEvent({ ...next, timer: null, lastActivityAt: at }, {
       type: 'stop', id: `stop:${timerId}`, at, sessionId: state.sessionId, timerId,
     }));
   }, [addDiaryEvent, coolIfDue, getCurrent, save]);
@@ -348,28 +312,80 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
     }
 
     const id = latest.sessionId ?? sessionId();
-    save(addDiaryEvent({ ...latest, sessionId: id, pourCount: count }, {
+    save(addDiaryEvent({ ...latest, sessionId: id, pourCount: count, lastActivityAt: at }, {
       type: 'adjust', id: sessionId(), at, sessionId: id, amount,
     }));
   }, [addDiaryEvent, coolIfDue, getCurrent, save]);
 
-  const resetSession = useCallback((preserveDuration = false) => {
+  const resetSession = useCallback(() => {
     const state = getCurrent();
-    if (preserveDuration && (!state.sessionId || state.timer)) return;
     const at = Date.now();
     const latest = coolIfDue(state, at);
+    if (!native) stopTimerAudio();
     const clean = {
       ...emptyTeaSession(),
-      ...(preserveDuration ? { durationSeconds: latest.durationSeconds } : {}),
       coolingEnabled: latest.coolingEnabled,
       coolingDurationMinutes: latest.coolingDurationMinutes,
       sounds: latest.sounds,
+      soundVolume: latest.soundVolume,
       pendingDiary: latest.pendingDiary,
     };
     save(latest.sessionId ? addDiaryEvent(clean, {
       type: 'reset', id: sessionId(), at, sessionId: latest.sessionId,
     }) : clean);
-  }, [addDiaryEvent, coolIfDue, getCurrent, save]);
+  }, [addDiaryEvent, coolIfDue, getCurrent, native, save]);
+
+  const inactivityDeadline = sessionExpiry(snapshot ? snapshot.lastActivityAt : legacyActivity);
+  useEffect(() => {
+    if (!restored) return;
+
+    let timeout: number | undefined;
+    const checkSession = () => {
+      window.clearTimeout(timeout);
+      const state = getCurrent();
+      const deadline = sessionExpiry(state.lastActivityAt);
+      const now = Date.now();
+      if (deadline === undefined) {
+        if (state.sessionId || state.durationSeconds !== emptyTeaSession().durationSeconds) {
+          save({ ...state, lastActivityAt: now });
+        }
+      } else if (now >= deadline) {
+        resetSession();
+      } else {
+        timeout = window.setTimeout(checkSession, Math.min(deadline - now, 2_147_483_647));
+      }
+    };
+    const noteInteraction = (event: Event) => {
+      if (!event.isTrusted) return;
+      checkSession();
+      const state = getCurrent();
+      const now = Date.now();
+      if ((state.sessionId || state.lastActivityAt !== undefined) && state.lastActivityAt !== now) {
+        save({ ...state, lastActivityAt: now });
+      }
+    };
+    const checkVisibleSession = () => {
+      if (document.visibilityState === 'visible') checkSession();
+    };
+
+    checkSession();
+    window.addEventListener('click', noteInteraction, true);
+    window.addEventListener('keydown', noteInteraction, true);
+    window.addEventListener('pageshow', checkSession);
+    document.addEventListener('visibilitychange', checkVisibleSession);
+    const listener = native ? App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) checkSession();
+    }) : undefined;
+
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('click', noteInteraction, true);
+      window.removeEventListener('keydown', noteInteraction, true);
+      window.removeEventListener('pageshow', checkSession);
+      document.removeEventListener('visibilitychange', checkVisibleSession);
+      void listener?.then((handle) => handle.remove()).catch(() => {});
+    };
+  }, [getCurrent, inactivityDeadline, native, resetSession, restored, save]);
 
   const registerSessionResetHandler = useCallback((handler: () => void) => {
     sessionResetHandlerRef.current = handler;
@@ -389,13 +405,10 @@ export function TeaSessionProvider({ children }: { children: ReactNode }) {
     <TeaSessionContext.Provider value={{
       secondsStep, setSecondsStep,
       durationSeconds: snapshot?.durationSeconds ?? 10, setDurationSeconds,
-      coolingEnabled: snapshot?.coolingEnabled ?? true, setCoolingEnabled,
+      coolingEnabled: snapshot?.coolingEnabled ?? true,
       coolingDurationMinutes: snapshot?.coolingDurationMinutes ?? DEFAULT_COOLING_MINUTES, adjustCoolingDuration,
       timer: snapshot?.timer ?? null, startTimer, completePour, completeCoolingAlert, stopTimer, resetSession,
-      sounds, setSound,
-      isStaleSessionPromptOpen: staleSession !== null && staleSession.id === snapshot?.sessionId && !snapshot.timer
-        && staleSession.completedAt === snapshot.lastPourCompletedAt,
-      continueSession,
+      sounds, setSound, soundVolume: snapshot?.soundVolume ?? DEFAULT_SOUND_VOLUME, setSoundVolume,
       pourCount: snapshot?.pourCount ?? legacyCount, adjustPourCount,
       isTeaCoolingTooLong, setIsTeaCoolingTooLong,
       registerSessionResetHandler, requestSessionReset,

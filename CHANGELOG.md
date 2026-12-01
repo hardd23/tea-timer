@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.3
+
+### Русский
+
+- Через час бездействия таймер и счётчик проливов сбрасываются автоматически. При следующем запуске можно сразу начать заваривать.
+- Барабаны минут и секунд плавно следуют за пальцем. Счётчик проливов можно поправить в настройках под выбором языка, и число сразу обновится на главном экране.
+- «Длинная чаша» и «Короткий гонг» звучат примерно на треть громче и выровнены по громкости. Для каждой фазы можно отдельно выбрать сигнал, прослушать его или отключить звук. Общая громкость регулируется по шкале от 1 до 5. На Android настройка связана с системной громкостью уведомлений.
+- Добавлена светло-серая палитра и режим случайного цвета, который выбирает другую палитру при открытии приложения. Кнопки в цитатах и окне сброса оформлены в стиле кнопок таймера.
+- Поддержать автора можно через Tribute или DonationAlerts. Рядом с кнопкой поддержки время от времени взлетают сердечки.
+
+### English
+
+- After an hour of inactivity, the timer and infusion count reset automatically. The app is ready for a fresh brew when you reopen it.
+- The minute and second wheels follow your swipe more smoothly. Adjust the infusion count below the language setting and see the change on the main screen.
+- Long Bowl and Short Gong are about a third louder and matched in loudness. Choose, preview, or mute each alert independently. A five-level volume control adjusts the alerts. On Android it follows the system notification volume.
+- A light gray palette and a random color mode are now available. Random mode picks a different palette when you open the app. The quote and reset dialogs use the timer's button style.
+- Support the author through Tribute or DonationAlerts. Small hearts occasionally float up from the support button.
+
 ## 1.3.2
 
 ### Русский

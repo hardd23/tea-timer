@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { getTimerSound, playTimerSound, unlockTimerAudio, type TimerSoundId, type TimerSounds } from './timer-sounds';
+import { getTimerSound, normalizeSoundVolume, playTimerSound, unlockTimerAudio, type TimerSoundId, type TimerSounds } from './timer-sounds';
 
 export const TEA_SESSION_KEY = 'tea-timer-session';
 const MAX_DURATION = 3595;
@@ -7,7 +7,7 @@ const MAX_DURATION = 3595;
 export type CoolingDurationMinutes = 1 | 2 | 3 | 4 | 5;
 export const DEFAULT_COOLING_MINUTES: CoolingDurationMinutes = 3;
 export const MINUTE_MS = 60_000;
-export const SESSION_TIMEOUT_MS = 120 * MINUTE_MS;
+export const SESSION_TIMEOUT_MS = 60 * MINUTE_MS;
 
 const validCoolingMinutes = (value: unknown): value is CoolingDurationMinutes =>
   value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
@@ -37,8 +37,10 @@ export interface SavedTeaSession {
   coolingDurationMinutes: CoolingDurationMinutes;
   timer: SavedTimer | null;
   pourCount: number;
+  lastActivityAt?: number;
   lastPourCompletedAt?: number;
   sounds?: TimerSounds;
+  soundVolume?: number;
   pendingDiary: SessionDiaryEvent[];
 }
 
@@ -53,6 +55,10 @@ export const clampPourCount = (count: number) => Math.min(99, Math.max(0, count)
 const validId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 128;
 const validTime = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
 const validDuration = (value: number) => Number.isInteger(value) && value >= 0 && value <= MAX_DURATION && value % 5 === 0;
+
+export function sessionExpiry(activity: number | undefined): number | undefined {
+  return activity === undefined ? undefined : activity + SESSION_TIMEOUT_MS;
+}
 
 function validEvent(event: SessionDiaryEvent) {
   if (!event || !validId(event.id) || !validId(event.sessionId) || !validTime(event.at)) return false;
@@ -90,21 +96,33 @@ export function parseTeaSession(raw: string | null): SavedTeaSession | null {
         coolingAlertHandled: timer.coolingAlertHandled === true,
       };
     }
+    const completedAt = saved.lastPourCompletedAt ?? -1;
+    const previousActivity = saved.pendingDiary.reduce((latest, event) =>
+      event.type === 'start' || event.type === 'stop' || event.type === 'adjust'
+        ? Math.max(latest, event.at) : latest,
+    Math.max(timer?.startedAt ?? -1, validTime(completedAt) ? completedAt : -1));
     return {
       ...saved,
-      lastPourCompletedAt: saved.sessionId && validTime(saved.lastPourCompletedAt ?? -1)
-        ? saved.lastPourCompletedAt : undefined,
+      lastActivityAt: validTime(saved.lastActivityAt ?? -1)
+        ? saved.lastActivityAt : previousActivity >= 0 ? previousActivity : undefined,
+      lastPourCompletedAt: saved.sessionId && validTime(completedAt) ? completedAt : undefined,
       coolingEnabled,
       sounds: saved.sounds ? {
         brewing: getTimerSound(saved.sounds.brewing).id,
         cooling: getTimerSound(saved.sounds.cooling).id,
       } : undefined,
+      soundVolume: saved.soundVolume === undefined ? undefined : normalizeSoundVolume(saved.soundVolume),
       coolingDurationMinutes: validCoolingMinutes(saved.coolingDurationMinutes) ? saved.coolingDurationMinutes : DEFAULT_COOLING_MINUTES,
       timer: restoredTimer,
     };
   } catch {
     return null;
   }
+}
+
+export interface DeviceAlertVolume {
+  level: number;
+  adjustable: boolean;
 }
 
 const plugin = registerPlugin<{
@@ -115,6 +133,8 @@ const plugin = registerPlugin<{
   signal(options: { timerId: string; phase: SavedTimer['phase'] }): Promise<void>;
   preview(options: { token: string; soundId: TimerSoundId }): Promise<void>;
   stopPreview(options: { token: string }): Promise<void>;
+  getAlertVolume(): Promise<DeviceAlertVolume>;
+  setAlertVolume(options: { level: number }): Promise<DeviceAlertVolume>;
 }>('TeaSessionStorage');
 
 export const usesNativeTeaSession = () => Capacitor.getPlatform() === 'android';
@@ -122,16 +142,18 @@ export const readNativeTeaSession = async () => parseTeaSession((await plugin.re
 export const writeNativeTeaSession = (snapshot: SavedTeaSession) => plugin.write({ value: JSON.stringify(snapshot) });
 export const requestNativeTimerAlerts = () => plugin.requestAlerts();
 export const setNativeAlertLanguage = (language: 'en' | 'ru') => plugin.setAlertLanguage({ language });
+export const readDeviceAlertVolume = () => plugin.getAlertVolume();
+export const writeDeviceAlertVolume = (level: number) => plugin.setAlertVolume({ level });
 
-export function playTimerSignal(timerId: string, phase: SavedTimer['phase'], native: boolean, soundId: TimerSoundId) {
+export function playTimerSignal(timerId: string, phase: SavedTimer['phase'], native: boolean, soundId: TimerSoundId, volume?: number) {
   if (native) void plugin.signal({ timerId, phase }).catch(() => {});
-  else playTimerSound(soundId, true);
+  else playTimerSound(soundId, true, volume);
 }
 
-export function previewTimerSound(soundId: TimerSoundId, onFinished: () => void) {
+export function previewTimerSound(soundId: TimerSoundId, volume: number, onFinished: () => void) {
   if (!usesNativeTeaSession()) {
     unlockTimerAudio();
-    return playTimerSound(soundId, false, onFinished);
+    return playTimerSound(soundId, false, volume, onFinished);
   }
 
   const token = sessionId();

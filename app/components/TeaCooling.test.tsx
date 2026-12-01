@@ -2,7 +2,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readWebTeaSession, TEA_SESSION_KEY } from '../lib/tea-session';
+import { emptyTeaSession, readWebTeaSession, TEA_SESSION_KEY, writeWebTeaSession } from '../lib/tea-session';
 import { LanguageProvider } from './LanguageContext';
 import SettingsMenu from './SettingsMenu';
 import TeaTimer from './TeaTimer';
@@ -20,8 +20,6 @@ const returnAfter = (ms: number) => act(() => {
   vi.setSystemTime(Date.now() + ms);
   window.dispatchEvent(new Event('pageshow'));
 });
-const coolingSwitch = () => screen.getByRole('switch', { name: 'Cooling alert' });
-const toggle = () => fireEvent.click(coolingSwitch());
 const increase = () => click('Increase time until alert');
 const decrease = () => click('Decrease time until alert');
 const setMinutes = (minutes: number) => {
@@ -55,10 +53,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('defaults to three minutes, clamps both buttons and restores a disabled setting without losing its duration', () => {
+it('shows the cooling duration without a switch, clamps both buttons and restores the duration', () => {
   const first = mount();
   open();
-  expect(coolingSwitch().getAttribute('aria-checked')).toBe('true');
+  expect(screen.queryByRole('switch', { name: 'Cooling alert' })).toBeNull();
   expect(within(screen.getByRole('group', { name: alertTimingLabel })).getByText('3')).toBeTruthy();
   for (let attempt = 0; attempt < 5; attempt++) decrease();
   expect(within(screen.getByRole('group', { name: alertTimingLabel })).getByText('1')).toBeTruthy();
@@ -66,14 +64,9 @@ it('defaults to three minutes, clamps both buttons and restores a disabled setti
   for (let attempt = 0; attempt < 6; attempt++) increase();
   expect(within(screen.getByRole('group', { name: alertTimingLabel })).getByText('5')).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Increase time until alert' }).disabled).toBe(true);
-  toggle();
-  expect(screen.queryByRole('group', { name: alertTimingLabel })).toBeNull();
   first.unmount();
   mount();
   open();
-  expect(coolingSwitch().getAttribute('aria-checked')).toBe('false');
-  expect(screen.queryByRole('group', { name: alertTimingLabel })).toBeNull();
-  toggle();
   expect(within(screen.getByRole('group', { name: alertTimingLabel })).getByText('5')).toBeTruthy();
 });
 
@@ -88,8 +81,8 @@ it.each([1, 2, 3, 4, 5])('plays the second signal exactly once after %i minutes 
   expect(play).toHaveBeenCalledTimes(1);
   advance(1000);
   expect(play).toHaveBeenCalledTimes(2);
-  expect(Audio).toHaveBeenNthCalledWith(1, '/notification.mp3');
-  expect(Audio).toHaveBeenNthCalledWith(2, '/notification.mp3');
+  expect(Audio).toHaveBeenNthCalledWith(1, '/sounds/raw/gong_clear.mp3');
+  expect(Audio).toHaveBeenNthCalledWith(2, '/sounds/raw/gong_clear.mp3');
   expect(view.container.querySelector('.active-timer-progress-ready')).toBeTruthy();
   advance(5000);
   returnAfter(1000);
@@ -98,12 +91,10 @@ it.each([1, 2, 3, 4, 5])('plays the second signal exactly once after %i minutes 
   expect(pours(view.container)).toBe('1');
 });
 
-it('keeps counting cooling time without an alert when the setting is switched off during brewing', () => {
+it('keeps counting cooling time without an alert when an older saved setting disables it', () => {
+  writeWebTeaSession({ ...emptyTeaSession(), coolingEnabled: false });
   const view = mount();
   begin();
-  open();
-  toggle();
-  close();
   expect(phase(view.container)).toBe('brewing');
   advance(10_000);
   expect(play).toHaveBeenCalledTimes(1);
@@ -135,25 +126,20 @@ it('takes the latest duration during brewing and keeps it fixed after cooling st
   expect(readWebTeaSession()?.timer).toMatchObject({ phase: 'cooling', coolingDurationMs: 180_000 });
 });
 
-it.each(['off', 'stop', 'reset', 'next'] as const)('cancels the old cooling alert on %s', (action) => {
+it.each(['stop', 'reset', 'next'] as const)('cancels the old cooling alert on %s', (action) => {
   const first = mount();
   setMinutes(1);
   begin();
   advance(10_000);
   returnAfter(55_000);
-  if (action === 'off') {
-    open();
-    toggle();
-    toggle();
-    close();
-  } else if (action === 'stop') click('Stop');
+  if (action === 'stop') click('Stop');
   else if (action === 'reset') {
     open();
     click('Reset tea session');
     advance(0);
     click('Reset');
   } else begin();
-  const expectedPhase = action === 'next' ? 'brewing' : action === 'off' ? 'cooling' : 'idle';
+  const expectedPhase = action === 'next' ? 'brewing' : 'idle';
   expect(phase(first.container)).toBe(expectedPhase);
   first.unmount();
   const reopened = mount();
@@ -161,11 +147,6 @@ it.each(['off', 'stop', 'reset', 'next'] as const)('cancels the old cooling aler
   expect(play).toHaveBeenCalledTimes(1);
   expect(pours(reopened.container)).toBe(action === 'reset' ? '0' : '1');
   expect(phase(reopened.container)).toBe(expectedPhase);
-  if (action === 'off') {
-    expect(screen.getByLabelText('-01:00 cooling')).toBeTruthy();
-    expect(readWebTeaSession()?.timer).toMatchObject({ coolingAlertEnabled: false });
-    expect(reopened.container.querySelector('.active-timer-progress-ready')).toBeNull();
-  }
   if (action === 'reset') expect(readWebTeaSession()?.coolingDurationMinutes).toBe(1);
 });
 

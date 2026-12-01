@@ -1,11 +1,16 @@
-const defaultSound = { id: 'default', label: 'soundDefault', url: '/notification.mp3' } as const;
+const defaultSound = { id: 'gong_clear', label: 'soundGongClear', url: '/sounds/raw/gong_clear.mp3' } as const;
+export const DEFAULT_TIMER_SOUND_ID = defaultSound.id;
+export const DEFAULT_SOUND_VOLUME = 5;
+
+export function normalizeSoundVolume(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= DEFAULT_SOUND_VOLUME
+    ? value : DEFAULT_SOUND_VOLUME;
+}
 
 export const TIMER_SOUNDS = [
   { id: 'silent', label: 'soundSilent', url: null },
-  defaultSound,
   { id: 'singing_bowl', label: 'soundSingingBowl', url: '/sounds/raw/singing_bowl.mp3' },
-  { id: 'gong_clear', label: 'soundGongClear', url: '/sounds/raw/gong_clear.mp3' },
-  { id: 'gong_soft', label: 'soundGongSoft', url: '/sounds/raw/gong_soft.mp3' },
+  defaultSound,
 ] as const;
 
 export type TimerSoundId = (typeof TIMER_SOUNDS)[number]['id'];
@@ -47,8 +52,9 @@ export function unlockTimerAudio() {
 
 export const stopTimerAudio = () => { active?.stop(); };
 
-export function playTimerSound(id: TimerSoundId, alert: boolean, onFinished?: () => void) {
+export function playTimerSound(id: TimerSoundId, alert: boolean, volume = DEFAULT_SOUND_VOLUME, onFinished?: () => void) {
   const sound = getTimerSound(id);
+  const gain = normalizeSoundVolume(volume) / DEFAULT_SOUND_VOLUME;
   if (!sound.url || (!alert && active?.alert)) {
     if (!sound.url && alert) stopTimerAudio();
     onFinished?.();
@@ -70,17 +76,24 @@ export function playTimerSound(id: TimerSoundId, alert: boolean, onFinished?: ()
     const buffer = decoded.get(sound.id);
     if (context?.state === 'running' && buffer) {
       let source: AudioBufferSourceNode | undefined;
+      let gainNode: GainNode | undefined;
       try {
         const node = context.createBufferSource();
         source = node;
         node.buffer = buffer;
-        node.connect(context.destination);
+        gainNode = gain === 1 ? undefined : context.createGain();
+        if (gainNode) {
+          gainNode.gain.value = gain;
+          gainNode.connect(context.destination);
+        }
+        node.connect(gainNode ?? context.destination);
         node.onended = playback.stop;
         node.start();
         release = () => {
           node.onended = null;
           node.stop();
           node.disconnect();
+          gainNode?.disconnect();
         };
         return;
       } catch {
@@ -88,6 +101,7 @@ export function playTimerSound(id: TimerSoundId, alert: boolean, onFinished?: ()
           source.onended = null;
           source.disconnect();
         }
+        gainNode?.disconnect();
       }
     }
 
@@ -105,6 +119,7 @@ export function playTimerSound(id: TimerSoundId, alert: boolean, onFinished?: ()
 
     try {
       const audio = new Audio(sound.url);
+      audio.volume = gain;
       release = () => {
         audio.onended = null;
         audio.onerror = null;

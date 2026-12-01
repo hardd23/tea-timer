@@ -89,23 +89,36 @@ public class TeaTimerNotificationTest {
     }
 
     @Test
-    public void mutedEventsStillPostNotificationsWithoutSoundOrDuplicates() throws Exception {
+    public void silenceAndLegacySoundsPostNotificationsWithoutDuplicates() throws Exception {
         TeaTimerAlerts.setLanguage(context, "en");
-        JSONObject mute = new JSONObject().put("brewing", "silent").put("cooling", "silent");
+        JSONObject sounds = new JSONObject().put("brewing", "silent").put("cooling", "gong_soft");
         long end = System.currentTimeMillis() - 1000;
-        JSONObject brewing = session("silent-brew", end, "brewing", 0).put("sounds", mute);
+        JSONObject brewing = session("silent-brew", end, "brewing", 0).put("sounds", sounds);
         TeaTimerAlerts.save(context, brewing.toString());
         assertTrue(TeaTimerAlerts.deliver(context, "silent-brew", "brewing", end));
         assertNotification("Pour #1 complete\nBrewing time: 1 min 30 sec", TimerSound.SILENT);
         assertFalse(TeaTimerAlerts.deliver(context, "silent-brew", "brewing", end));
 
         long elapsed = System.currentTimeMillis() - 61_000;
-        JSONObject cooling = session("silent-brew", elapsed, "cooling", 1).put("sounds", mute);
+        JSONObject cooling = session("silent-brew", elapsed, "cooling", 1).put("sounds", sounds);
         cooling.getJSONObject("timer").put("coolingDurationMs", 60_000);
         TeaTimerAlerts.save(context, cooling.toString());
         assertTrue(TeaTimerAlerts.deliver(context, "silent-brew", "cooling", elapsed + 60_000));
-        assertNotification("Pour #1 — cooling complete\nBrewing time: 1 min 30 sec", TimerSound.SILENT);
+        assertNotification("Pour #1 — cooling complete\nBrewing time: 1 min 30 sec", TimerSound.GONG_CLEAR);
         assertFalse(TeaTimerAlerts.deliver(context, "silent-brew", "cooling", elapsed + 60_000));
+    }
+
+    @Test
+    public void skipsDelayedCoolingAlertAfterAnHourOfInactivity() throws Exception {
+        long now = System.currentTimeMillis();
+        long end = now - 61_000;
+        JSONObject cooling = session("expired-brew", end, "cooling", 1)
+            .put("lastActivityAt", now - TimeUnit.HOURS.toMillis(1));
+        cooling.getJSONObject("timer").put("coolingDurationMs", 60_000);
+        TeaTimerAlerts.save(context, cooling.toString());
+
+        assertFalse(TeaTimerAlerts.deliver(context, "expired-brew", "cooling", end + 60_000));
+        awaitNotificationCount(0);
     }
 
     @Test
@@ -137,7 +150,7 @@ public class TeaTimerNotificationTest {
         TeaTimerAudio.prepare(context);
         CountDownLatch interrupted = new CountDownLatch(1);
         TeaTimerAudio.playPreview(context, TimerSound.SINGING_BOWL, "first", interrupted::countDown);
-        TeaTimerAudio.playAlert(context, TimerSound.GONG_SOFT);
+        TeaTimerAudio.playAlert(context, TimerSound.GONG_CLEAR);
         assertTrue(interrupted.await(1, TimeUnit.SECONDS));
 
         CountDownLatch blocked = new CountDownLatch(1);

@@ -26,9 +26,7 @@ const TeaTimer: React.FC = () => {
   const {
     completePour,
     completeCoolingAlert,
-    continueSession,
     durationSeconds,
-    isStaleSessionPromptOpen,
     setDurationSeconds,
     pourCount,
     registerSessionResetHandler,
@@ -42,7 +40,6 @@ const TeaTimer: React.FC = () => {
   const [isResetPopupOpen, setIsResetPopupOpen] = useState(false);
   const progressCanvasRef = useRef<HTMLCanvasElement>(null);
   const resetPopupRef = useRef<HTMLDivElement>(null);
-  const staleSessionDialogRef = useRef<HTMLDialogElement>(null);
   const resetInProgressRef = useRef(false);
   const progressValueRef = useRef(0);
   const progressPhaseRef = useRef<TimerPhase>('brewing');
@@ -87,11 +84,6 @@ const TeaTimer: React.FC = () => {
   useEffect(() => {
     setIsTeaCoolingTooLong(isTeaCoolingTooLong);
   }, [isTeaCoolingTooLong, setIsTeaCoolingTooLong]);
-
-  useEffect(() => {
-    const dialog = staleSessionDialogRef.current;
-    if (isStaleSessionPromptOpen && dialog && !dialog.open) dialog.showModal();
-  }, [isStaleSessionPromptOpen]);
 
   useEffect(() => {
     if (!isResetPopupOpen) return;
@@ -388,37 +380,6 @@ const TeaTimer: React.FC = () => {
         </p>
       </div>
 
-      {isStaleSessionPromptOpen && (
-        <dialog
-          ref={staleSessionDialogRef}
-          className="stale-session-dialog"
-          aria-labelledby="stale-session-title"
-          onCancel={(event) => {
-            event.preventDefault();
-            continueSession();
-          }}
-        >
-          <h2 id="stale-session-title">{t('resetTitle')}</h2>
-          <div className="session-reset-popup-actions">
-            <button
-              type="button"
-              className="session-reset-popup-button session-reset-cancel"
-              onClick={continueSession}
-              autoFocus
-            >
-              {t('continueTeaSession')}
-            </button>
-            <button
-              type="button"
-              className="session-reset-popup-button control-button-primary"
-              onClick={() => resetSession(true)}
-            >
-              {t('startNewTeaSession')}
-            </button>
-          </div>
-        </dialog>
-      )}
-
       {isResetPopupOpen && (
       <div
         id="session-reset-popup"
@@ -437,7 +398,7 @@ const TeaTimer: React.FC = () => {
           <div className="session-reset-popup-actions">
             <button
               type="button"
-              className="session-reset-popup-button session-reset-cancel"
+              className="control-button control-button-secondary"
               onClick={() => {
                 setIsResetPopupOpen(false);
                 document.getElementById('settings-menu-button')?.focus();
@@ -448,7 +409,7 @@ const TeaTimer: React.FC = () => {
             </button>
             <button
               type="button"
-              className="session-reset-popup-button session-reset-confirm"
+              className="control-button session-reset-confirm"
               onClick={handleConfirmSessionReset}
             >
               {t('reset')}

@@ -1,26 +1,21 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { applyColorTheme, updateThemeColor, type ColorThemeSelection } from '../lib/color-theme';
 import { useLanguage } from './LanguageContext';
 
 export type Theme = 'light' | 'dark';
-export type ColorTheme = 'leaf' | 'amber' | 'plum';
 
 const THEME_STORAGE_KEY = 'tea-timer-theme';
 const THEME_CHANGE_EVENT = 'tea-timer-theme-change';
-const COLOR_THEME_STORAGE_KEY = 'tea-timer-color-theme';
 const COLOR_THEME_CHANGE_EVENT = 'tea-timer-color-theme-change';
-const THEME_COLORS: Record<Theme, string> = {
-  light: '#f4f1e8',
-  dark: '#111211',
-};
 
 const applyTheme = (theme: Theme) => {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', THEME_COLORS[theme]);
+  updateThemeColor();
 
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -52,9 +47,15 @@ export function useTheme() {
   return { theme, setTheme };
 }
 
-const getColorThemeSnapshot = (): ColorTheme => {
-  const value = document.documentElement.dataset.colorTheme;
-  return value === 'amber' || value === 'plum' ? value : 'leaf';
+const getColorThemeSnapshot = (): ColorThemeSelection => {
+  const { colorThemeChoice, colorTheme } = document.documentElement.dataset;
+  if (colorThemeChoice === 'random') return 'random';
+  return colorTheme === 'amber' || colorTheme === 'plum' || colorTheme === 'gray' ? colorTheme : 'leaf';
+};
+
+const setColorTheme = (selection: ColorThemeSelection) => {
+  applyColorTheme(selection);
+  updateThemeColor();
 };
 
 const subscribeToColorTheme = (onChange: () => void) => {
@@ -64,15 +65,17 @@ const subscribeToColorTheme = (onChange: () => void) => {
 
 export function useColorTheme() {
   const colorTheme = useSyncExternalStore(subscribeToColorTheme, getColorThemeSnapshot, () => 'leaf');
-  const setColorTheme = useCallback((nextTheme: ColorTheme) => {
-    document.documentElement.dataset.colorTheme = nextTheme;
-    try {
-      window.localStorage.setItem(COLOR_THEME_STORAGE_KEY, nextTheme);
-    } catch {
-      // The selected theme still applies for this session.
-    }
-    window.dispatchEvent(new Event(COLOR_THEME_CHANGE_EVENT));
+
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return;
+    let wasInactive = false;
+    const listener = App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && wasInactive && getColorThemeSnapshot() === 'random') setColorTheme('random');
+      wasInactive = !isActive;
+    });
+    return () => { void listener.then((handle) => handle.remove()).catch(() => {}); };
   }, []);
+
   return { colorTheme, setColorTheme };
 }
 
